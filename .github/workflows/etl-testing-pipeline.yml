@@ -1,0 +1,66 @@
+
+name: QA AWS ETL Testing Pipeline
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  etl-qa-tests:
+    name: Execute ETL QA Tests
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 45
+
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_REGION: ${{ secrets.AWS_REGION }}
+      MYSQL_HOST: ${{ secrets.MYSQL_HOST }}
+      MYSQL_PORT: ${{ secrets.MYSQL_PORT }}
+      MYSQL_USER: ${{ secrets.MYSQL_USER }}
+      MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
+      MYSQL_DATABASE: ${{ secrets.MYSQL_DATABASE }}
+      S3_BUCKET: ${{ secrets.S3_BUCKET }}
+      ATHENA_OUTPUT_LOCATION: ${{ secrets.ATHENA_OUTPUT_LOCATION }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Check Python Installation
+        run: python --version
+
+      - name: Create Virtual Environment
+        run: python -m venv .venv
+
+      - name: Install Dependencies
+        run: |
+          .\.venv\Scripts\python.exe -m pip install --upgrade pip
+          .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+      - name: Verify MySQL Connectivity
+        run: |
+          .\.venv\Scripts\python.exe -c "import mysql.connector; c=mysql.connector.connect(host='$env:MYSQL_HOST', port=int('$env:MYSQL_PORT'), user='$env:MYSQL_USER', password='$env:MYSQL_PASSWORD', database='$env:MYSQL_DATABASE'); print('MySQL connection successful'); c.close()"
+
+      - name: Create Reports Directory
+        run: New-Item -ItemType Directory -Force reports | Out-Null
+
+      - name: Execute ETL QA Tests
+        run: |
+          .\.venv\Scripts\python.exe -m pytest tests/athena/ -v -ra --html=reports/etl_test_report.html --self-contained-html --junitxml=reports/junit_report.xml
+
+      - name: Upload Test Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ETL-QA-Test-Reports
+          path: |
+            reports/etl_test_report.html
+            reports/junit_report.xml
+          if-no-files-found: warn
+          retention-days: 30
