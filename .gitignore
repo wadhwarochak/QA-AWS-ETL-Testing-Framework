@@ -21,3 +21,21 @@ logs/*
 # IDE
 .vscode/
 .idea/
+
+
+
+# Local extracted data
+data/extracted/
+
+# Python
+__pycache__/
+*.pyc
+
+# Environment
+.env
+
+
+
+# Generated ETL data
+data/extracted/
+data/processed/
