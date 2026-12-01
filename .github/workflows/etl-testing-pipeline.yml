@@ -21,54 +21,79 @@ jobs:
         shell: powershell -ExecutionPolicy Bypass -Command ". '{0}'"
 
     env:
+      # AWS Configuration
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-      AWS_REGION: ${{ secrets.AWS_REGION }}
+      AWS_REGION: ap-south-1
+      AWS_DEFAULT_REGION: ap-south-1
+
+      # MySQL Configuration
       MYSQL_HOST: ${{ secrets.MYSQL_HOST }}
       MYSQL_PORT: ${{ secrets.MYSQL_PORT }}
       MYSQL_USER: ${{ secrets.MYSQL_USER }}
       MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
       MYSQL_DATABASE: ${{ secrets.MYSQL_DATABASE }}
+
+      # S3 and Athena Configuration
       S3_BUCKET: ${{ secrets.S3_BUCKET }}
       ATHENA_OUTPUT_LOCATION: ${{ secrets.ATHENA_OUTPUT_LOCATION }}
 
     steps:
+
+      # 1. Checkout Repository
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      # 2. Verify Python
       - name: Check Python Installation
         run: |
           python --version
           python -m pip --version
 
+      # 3. Create Virtual Environment
       - name: Create Virtual Environment
         run: |
           python -m venv .venv
+
           if (-not (Test-Path ".\.venv\Scripts\python.exe")) {
-            throw "Virtual environment creation failed"
+              throw "Virtual environment creation failed"
           }
 
+      # 4. Install Dependencies
       - name: Install Dependencies
         run: |
           .\.venv\Scripts\python.exe -m pip install --upgrade pip
           .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
+      # 5. Verify MySQL Connectivity
       - name: Verify MySQL Connectivity
         run: |
           .\.venv\Scripts\python.exe -c "import os, mysql.connector; c=mysql.connector.connect(host=os.environ['MYSQL_HOST'], port=int(os.environ['MYSQL_PORT']), user=os.environ['MYSQL_USER'], password=os.environ['MYSQL_PASSWORD'], database=os.environ['MYSQL_DATABASE']); print('MySQL connection successful'); c.close()"
 
+      # 6. Verify AWS Region and Credentials
       - name: Verify AWS Connectivity
         run: |
-          .\.venv\Scripts\python.exe -c "import boto3, os; sts=boto3.client('sts', region_name=os.environ['AWS_REGION']); print('AWS identity:', sts.get_caller_identity()['Arn'])"
+          Write-Host "Checking AWS configuration..."
 
+          if ([string]::IsNullOrWhiteSpace($env:AWS_REGION)) {
+              throw "AWS_REGION is empty"
+          }
+
+          Write-Host "AWS Region: $env:AWS_REGION"
+
+          .\.venv\Scripts\python.exe -c "import boto3, os; print('Python AWS Region:', repr(os.environ.get('AWS_REGION'))); sts=boto3.client('sts', region_name='ap-south-1'); print('AWS identity:', sts.get_caller_identity()['Arn'])"
+
+      # 7. Create Reports Directory
       - name: Create Reports Directory
         run: |
           New-Item -ItemType Directory -Force reports | Out-Null
 
+      # 8. Execute ETL QA Tests
       - name: Execute ETL QA Tests
         run: |
           .\.venv\Scripts\python.exe -m pytest tests/athena/ -v -ra --html=reports/etl_test_report.html --self-contained-html --junitxml=reports/junit_report.xml
 
+      # 9. Upload Test Reports
       - name: Upload Test Reports
         if: always()
         uses: actions/upload-artifact@v4
